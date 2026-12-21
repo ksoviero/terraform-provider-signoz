@@ -129,6 +129,12 @@ func ChannelKind(config string) (string, error) {
 	return kind, nil
 }
 
+// ChannelValuesEquivalent is the Equivalent for a channel's config. A field set to null is one left
+// unset, for which SigNoz returns its default ("" for a webhook's bearerToken), and never drift.
+func ChannelValuesEquivalent(path []string, want, got interface{}) bool {
+	return want == nil || SameDuration(path, want, got)
+}
+
 // TidyChannelConfig returns config as canonical JSON without the empty fields the API writes out
 // for settings a channel leaves unset (a webhook's "username": "").
 func TidyChannelConfig(config string) (string, error) {

@@ -79,7 +79,7 @@ const (
 
 	docChannelType = "Channel kind, from `config`: " + docChannelKinds + ". Read-only."
 
-	docChannelListedType = docChannelType + " Empty for a channel the v2 API can't read."
+	docChannelListedType = docChannelType + " Empty for a channel of a kind the v2 API doesn't have."
 
 	docChannelData = "Canonical JSON of the channel's whole configuration as SigNoz returns it, with its defaults filled in. Read-only. Sensitive."
 

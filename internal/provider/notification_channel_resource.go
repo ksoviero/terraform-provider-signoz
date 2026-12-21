@@ -173,7 +173,7 @@ func (r *NotificationChannelResource) Read(ctx context.Context, req resource.Rea
 	// Otherwise the config in state is compared with the API's on the fields it sets only, so the
 	// defaults SigNoz adds never show as drift, but a change to a field the config sets does
 	// (shapedForState)
-	shaped, err := shapedForState(state.Config.StringValue, string(ch.Config), out.Config.ValueString(), imported || notV2 != nil, client.SameDuration)
+	shaped, err := shapedForState(state.Config.StringValue, string(ch.Config), out.Config.ValueString(), imported || notV2 != nil, client.ChannelValuesEquivalent)
 	if err != nil {
 		resp.Diagnostics.AddError("Internal error", err.Error())
 		return

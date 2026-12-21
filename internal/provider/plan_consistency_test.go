@@ -45,7 +45,7 @@ func (f *fakeChannelAPI) store(config interface{}) {
 		defaults["title"] = `{{ template "slack.default.title" . }}`
 	}
 	for k, v := range defaults {
-		if _, ok := spec[k]; !ok {
+		if spec[k] == nil { // null is unset, as for SigNoz
 			spec[k] = v
 		}
 	}
@@ -158,6 +158,8 @@ func TestNotificationChannel_updates(t *testing.T) {
 				Config: channelConfig(srv.URL, "Renamed", webhookConfig),
 				Check:  resource.ComposeTestCheckFunc(attr("id", "ch-2"), attr("type", "webhook")),
 			},
+			{Config: channelConfig(srv.URL, "Renamed", `{ kind = "webhook", spec = { url = "https://example.com/hook", bearerToken = null, sendResolved = null } }`)},
+			{Config: channelConfig(srv.URL, "Renamed", webhookConfig)},
 			{ResourceName: addr, ImportState: true, ImportStateVerify: true},
 			{
 				Config: channelConfig(srv.URL, "Renamed", webhookConfig) + `
