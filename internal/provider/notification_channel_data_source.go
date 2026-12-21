@@ -97,9 +97,9 @@ func readChannelByName(ctx context.Context, c *client.Client, name string) (*cli
 	if err != nil {
 		return nil, err
 	}
-	var matches []client.Channel
+	var matches []client.ListedChannel
 	for _, ch := range channels {
-		if ch.Name == name {
+		if ch.DisplayName == name {
 			matches = append(matches, ch)
 		}
 	}

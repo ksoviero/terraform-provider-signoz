@@ -3,12 +3,12 @@
 page_title: "signoz_notification_channels Data Source - signoz"
 subcategory: ""
 description: |-
-  Lists all objects returned by the list API endpoint for this resource type. (GET /api/v1/channels).
+  Lists all objects returned by the list API endpoint for this resource type. (GET /api/v2/notification_channels, then each channel for its config).
 ---
 
 # signoz_notification_channels (Data Source)
 
-Lists all objects returned by the list API endpoint for this resource type. (`GET /api/v1/channels`).
+Lists all objects returned by the list API endpoint for this resource type. (`GET /api/v2/notification_channels`, then each channel for its `config`).
 
 ## Example Usage
 
@@ -34,10 +34,10 @@ output "notification_channel_count" {
 
 Read-Only:
 
-- `config` (String, Sensitive) JSON receiver configuration (`AlertmanagertypesPostableChannel`). It has one of: `slack_configs`, `email_configs`, `webhook_configs`, `pagerduty_configs`, `opsgenie_configs`, `discord_configs`, `teams_configs`, `sns_configs`, `telegram_configs`, `pushover_configs`, `victorops_configs`, `wechat_configs`, `webex_configs`, `msteams_configs`, `msteamsv2_configs`, `jira_configs`, `rocketchat_configs`, `mattermost_configs`, `incidentio_configs`. `name` is in its own attribute, not in `config`. Empty API defaults (e.g. `"threading": {}`, empty strings) are left out. Sensitive.
+- `config` (String, Sensitive) JSON channel configuration. `kind` is one of `slack`, `email`, `webhook`, `pagerduty`, `opsgenie`, `msteams`, `googlechat`, `jira`, `jsmops`, `incidentio`, `telegram`; `spec` has that kind's settings in camelCase, as in SigNoz's OpenAPI (`AlertmanagertypesChannelConfig`). Settings the channel leaves empty are left out. Sensitive.
 - `created_at` (String) RFC3339 timestamp when the object was created. Read-only.
-- `data` (String, Sensitive) Canonical JSON of the stored receiver object returned by the API. Read-only. Sensitive.
+- `data` (String, Sensitive) Canonical JSON of the channel's whole configuration as SigNoz returns it, with its defaults filled in. Read-only. Sensitive.
 - `id` (String) SigNoz-assigned UUID. Read-only.
-- `name` (String) Channel name (unique per organization). Used for data source lookup when `id` is not set.
-- `type` (String) Computed channel type derived from the receiver configuration (e.g. `slack`, `email`, `webhook`). Read-only.
+- `name` (String) Channel name as shown in SigNoz (the API's `displayName`), which alert rules and routing policies reference. Used for data source lookup when `id` is not set.
+- `type` (String) Channel kind, from `config`: `slack`, `email`, `webhook`, `pagerduty`, `opsgenie`, `msteams`, `googlechat`, `jira`, `jsmops`, `incidentio`, `telegram`. Read-only.
 - `updated_at` (String) RFC3339 timestamp when the object was last updated. Read-only.

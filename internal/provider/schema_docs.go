@@ -55,20 +55,28 @@ const (
 	docAlertRuleDataSourceIntro = "Reads a single SigNoz alert rule by `id` or by unique `alert` title."
 
 	// Notification channel
-	docChannelIntro = "Manages a SigNoz notification channel (`/api/v1/channels`). " +
-		"`config` is a JSON receiver object with exactly one `*_configs` array. " +
-		"Set the channel display name with the resource `name` attribute, not inside `config`."
+	docChannelIntro = "Manages a SigNoz notification channel (`/api/v2/notification_channels`). Requires SigNoz v0.142.0 or later.\n\n" +
+		"**Upgrading from provider 0.x:** `config` is now one channel in the v2 API's form, `{ kind, spec }`, instead of a `*_configs` list. " +
+		"For example `{ webhook_configs = [{ url = \"...\", send_resolved = true }] }` becomes `{ kind = \"webhook\", spec = { url = \"...\", sendResolved = true } }`. " +
+		"Settings are in camelCase, and a webhook's `http_config` credentials are `username` and `password`, or `bearerToken`. " +
+		"Channels keep their IDs, so nothing needs importing again. See SigNoz's [migration guide](https://signoz.io/docs/alerts-management/migrate-notification-channel-api-v1-to-v2/)."
 
-	docChannelName = "Channel name (unique per organization). Used for data source lookup when `id` is not set."
+	docChannelName = "Channel name as shown in SigNoz (the API's `displayName`), which alert rules and routing policies reference. Used for data source lookup when `id` is not set."
 
-	docChannelConfig = "JSON receiver configuration (`AlertmanagertypesPostableChannel`). Include exactly one of: `slack_configs`, `email_configs`, `webhook_configs`, `pagerduty_configs`, `opsgenie_configs`, `discord_configs`, `teams_configs`, `sns_configs`, `telegram_configs`, `pushover_configs`, `victorops_configs`, `wechat_configs`, `webex_configs`, `msteams_configs`, `msteamsv2_configs`, `jira_configs`, `rocketchat_configs`, `mattermost_configs`, `incidentio_configs`. " +
-		"Do not include a top-level `name` key; the provider sets it from the resource `name` attribute on create/update and omits it from stored `config`. Only the fields you set are compared with SigNoz's: the Alertmanager defaults it adds never show as changes (see the provider's \"How JSON attributes are compared\"). Sensitive."
-	docChannelConfigDataSource = "JSON receiver configuration (`AlertmanagertypesPostableChannel`). It has one of: `slack_configs`, `email_configs`, `webhook_configs`, `pagerduty_configs`, `opsgenie_configs`, `discord_configs`, `teams_configs`, `sns_configs`, `telegram_configs`, `pushover_configs`, `victorops_configs`, `wechat_configs`, `webex_configs`, `msteams_configs`, `msteamsv2_configs`, `jira_configs`, `rocketchat_configs`, `mattermost_configs`, `incidentio_configs`. " +
-		"`name` is in its own attribute, not in `config`. Empty API defaults (e.g. `\"threading\": {}`, empty strings) are left out. Sensitive."
+	docChannelKinds = "`slack`, `email`, `webhook`, `pagerduty`, `opsgenie`, `msteams`, `googlechat`, `jira`, `jsmops`, `incidentio`, `telegram`"
 
-	docChannelType = "Computed channel type derived from the receiver configuration (e.g. `slack`, `email`, `webhook`). Read-only."
+	docChannelConfigShape = "`kind` is one of " + docChannelKinds + "; `spec` has that kind's settings in camelCase, as in SigNoz's OpenAPI (`AlertmanagertypesChannelConfig`). "
 
-	docChannelData = "Canonical JSON of the stored receiver object returned by the API. Read-only. Sensitive."
+	docChannelConfig = "JSON channel configuration with exactly two keys, both required. " + docChannelConfigShape +
+		"Required in `spec`, by kind: `webhook` `url`; `email` `to` (comma separated); `slack` `apiUrl`; `pagerduty` `routingKey`. SigNoz rejects a field it doesn't know. " +
+		"`spec.sendResolved` default: `true` for `webhook` and `pagerduty`, `false` for `email`, SigNoz's own for the others. " +
+		"Only the fields you set are compared with SigNoz's: the defaults it adds never show as changes (see the provider's \"How JSON attributes are compared\"). " +
+		"SigNoz v0.156.0 and later refuses to create or change a channel whose URL is a private or loopback address, unless the server allows it (`SIGNOZ_ALERTMANAGER_SIGNOZ_EGRESS_ALLOW__LIST`). Sensitive."
+	docChannelConfigDataSource = "JSON channel configuration. " + docChannelConfigShape + "Settings the channel leaves empty are left out. Sensitive."
+
+	docChannelType = "Channel kind, from `config`: " + docChannelKinds + ". Read-only."
+
+	docChannelData = "Canonical JSON of the channel's whole configuration as SigNoz returns it, with its defaults filled in. Read-only. Sensitive."
 
 	docChannelDataSourceIntro = "Reads a single SigNoz notification channel by `id` or by unique `name`."
 

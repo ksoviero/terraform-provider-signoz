@@ -13,7 +13,7 @@ See `PLAN.md` for roadmap and `docs/DASHBOARD_API.md` for dashboard endpoints no
 
 | Resource | API |
 |----------|-----|
-| `signoz_notification_channel` | `/api/v1/channels` |
+| `signoz_notification_channel` | `/api/v2/notification_channels` |
 | `signoz_alert_rule` | `/api/v2/rules` |
 | `signoz_dashboard` | `/api/v1/dashboards` |
 | `signoz_downtime_schedule` | `/api/v1/downtime_schedules` |
@@ -30,8 +30,8 @@ See `PLAN.md` for roadmap and `docs/DASHBOARD_API.md` for dashboard endpoints no
 |-------------|-----|--------|
 | `signoz_alert_rule` | `/api/v2/rules` | `id` or unique `alert` title |
 | `signoz_alert_rules` | `/api/v2/rules` | Lists all rules |
-| `signoz_notification_channel` | `/api/v1/channels` | `id` or unique `name` |
-| `signoz_notification_channels` | `/api/v1/channels` | Lists all channels |
+| `signoz_notification_channel` | `/api/v2/notification_channels` | `id` or unique `name` |
+| `signoz_notification_channels` | `/api/v2/notification_channels` | Lists all channels |
 | `signoz_dashboard` | `/api/v1/dashboards` | `id` |
 | `signoz_dashboards` | `/api/v1/dashboards` | Lists all dashboards |
 | `signoz_downtime_schedule` | `/api/v1/downtime_schedules` | `id` or unique `name` |

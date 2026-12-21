@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	dataschema "github.com/hashicorp/terraform-plugin-framework/datasource/schema"
@@ -31,9 +32,9 @@ func channelListAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"id":         types.StringType,
 		"name":       types.StringType,
-		"config":     types.StringType,
+		"config":     jsontypes.NormalizedType{},
 		"type":       types.StringType,
-		"data":       types.StringType,
+		"data":       jsontypes.NormalizedType{},
 		"created_at": types.StringType,
 		"updated_at": types.StringType,
 	}
@@ -45,7 +46,7 @@ func (d *NotificationChannelsDataSource) Metadata(_ context.Context, req datasou
 
 func (d *NotificationChannelsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = dataschema.Schema{
-		MarkdownDescription: docListAllIntro + " (`GET /api/v1/channels`).",
+		MarkdownDescription: docListAllIntro + " (`GET /api/v2/notification_channels`, then each channel for its `config`).",
 		Attributes: map[string]dataschema.Attribute{
 			"channels": dataschema.ListNestedAttribute{
 				MarkdownDescription: "Notification channels in the organization. Read-only.",
@@ -82,13 +83,19 @@ func (d *NotificationChannelsDataSource) Read(ctx context.Context, req datasourc
 	}
 
 	elems := make([]attr.Value, 0, len(channels))
-	for i := range channels {
-		state, err := modelFromChannel(&channels[i])
+	for _, listed := range channels {
+		// The list leaves out each channel's config
+		ch, err := d.client.GetChannel(ctx, listed.ID)
+		if err != nil {
+			resp.Diagnostics.AddError("SigNoz API error", err.Error())
+			return
+		}
+		state, err := modelFromChannel(ch)
 		if err != nil {
 			resp.Diagnostics.AddError("Internal error", err.Error())
 			return
 		}
-		obj, diags := types.ObjectValueFrom(ctx, channelListAttrTypes(), map[string]attr.Value{
+		obj, diags := types.ObjectValue(channelListAttrTypes(), map[string]attr.Value{
 			"id":         state.ID,
 			"name":       state.Name,
 			"config":     state.Config,
