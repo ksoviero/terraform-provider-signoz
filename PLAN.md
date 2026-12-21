@@ -3,7 +3,7 @@
 ## MVP (implemented)
 
 - Provider: `endpoint`, `api_key`, `insecure`; env `SIGNOZ_ENDPOINT`, `SIGNOZ_API_KEY`
-- `signoz_notification_channel` — `/api/v1/channels`
+- `signoz_notification_channel` — `/api/v2/notification_channels`
 - `signoz_alert_rule` — `/api/v2/rules` (top-level fields + `spec` JSON)
 - `signoz_dashboard` — `/api/v1/dashboards` (see `docs/DASHBOARD_API.md`)
 

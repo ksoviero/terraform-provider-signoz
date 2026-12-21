@@ -35,7 +35,7 @@ func TestDoJSON_successEnvelope(t *testing.T) {
 	}
 
 	var ch client.Channel
-	_, err = c.DoJSON(context.Background(), http.MethodGet, "/api/v1/channels/abc", nil, &ch)
+	_, err = c.DoJSON(context.Background(), http.MethodGet, "/api/v2/notification_channels/abc", nil, &ch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,21 +65,9 @@ func TestDoJSON_errorEnvelope(t *testing.T) {
 	}
 
 	var ch client.Channel
-	_, err = c.DoJSON(context.Background(), http.MethodGet, "/api/v1/channels/x", nil, &ch)
+	_, err = c.DoJSON(context.Background(), http.MethodGet, "/api/v2/notification_channels/x", nil, &ch)
 	if err == nil {
 		t.Fatal("expected error")
-	}
-}
-
-func TestMergeChannelBody(t *testing.T) {
-	t.Parallel()
-
-	body, err := client.MergeChannelBody("my-slack", `{"slack_configs":[{"api_url":"https://example.com","channel":"#alerts"}]}`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if body["name"] != "my-slack" {
-		t.Fatalf("name not merged: %+v", body)
 	}
 }
 

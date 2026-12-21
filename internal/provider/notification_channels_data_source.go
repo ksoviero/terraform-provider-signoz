@@ -31,9 +31,7 @@ func channelListAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
 		"id":         types.StringType,
 		"name":       types.StringType,
-		"config":     types.StringType,
 		"type":       types.StringType,
-		"data":       types.StringType,
 		"created_at": types.StringType,
 		"updated_at": types.StringType,
 	}
@@ -45,7 +43,7 @@ func (d *NotificationChannelsDataSource) Metadata(_ context.Context, req datasou
 
 func (d *NotificationChannelsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = dataschema.Schema{
-		MarkdownDescription: docListAllIntro + " (`GET /api/v1/channels`).",
+		MarkdownDescription: docListAllIntro + " (`GET /api/v2/notification_channels`). For a channel's `config`, read it with `signoz_notification_channel`.",
 		Attributes: map[string]dataschema.Attribute{
 			"channels": dataschema.ListNestedAttribute{
 				MarkdownDescription: "Notification channels in the organization. Read-only.",
@@ -82,20 +80,13 @@ func (d *NotificationChannelsDataSource) Read(ctx context.Context, req datasourc
 	}
 
 	elems := make([]attr.Value, 0, len(channels))
-	for i := range channels {
-		state, err := modelFromChannel(&channels[i])
-		if err != nil {
-			resp.Diagnostics.AddError("Internal error", err.Error())
-			return
-		}
-		obj, diags := types.ObjectValueFrom(ctx, channelListAttrTypes(), map[string]attr.Value{
-			"id":         state.ID,
-			"name":       state.Name,
-			"config":     state.Config,
-			"type":       state.Type,
-			"data":       state.Data,
-			"created_at": state.CreatedAt,
-			"updated_at": state.UpdatedAt,
+	for _, ch := range channels {
+		obj, diags := types.ObjectValue(channelListAttrTypes(), map[string]attr.Value{
+			"id":         types.StringValue(ch.ID),
+			"name":       types.StringValue(ch.DisplayName),
+			"type":       types.StringValue(ch.Kind),
+			"created_at": types.StringValue(ch.CreatedAt),
+			"updated_at": types.StringValue(ch.UpdatedAt),
 		})
 		resp.Diagnostics.Append(diags...)
 		if resp.Diagnostics.HasError() {

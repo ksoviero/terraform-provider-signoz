@@ -3,12 +3,15 @@
 page_title: "signoz_notification_channel Resource - signoz"
 subcategory: ""
 description: |-
-  Manages a SigNoz notification channel (/api/v1/channels). config is a JSON receiver object with exactly one *_configs array. Set the channel display name with the resource name attribute, not inside config.
+  Manages a SigNoz notification channel (/api/v2/notification_channels). Requires SigNoz v0.142.0 or later.
+  Upgrading from provider 0.x: config is now one channel in the v2 API's form, { kind, spec }, instead of a *_configs list. For example { webhook_configs = [{ url = "...", send_resolved = true }] } becomes { kind = "webhook", spec = { url = "...", sendResolved = true } }. Settings are in camelCase, and a webhook's http_config credentials are username and password, or bearerToken. Channels keep their IDs, so nothing needs importing again. The v2 API can't read some channels made through v1: another kind (Discord, SNS, the old msteams_configs), several receivers in one, or settings it has no field for (a proxy or TLS in http_config, say). Planning then fails with SigNoz's error when it refreshes the channel. Write its new config (or remove it) and run terraform apply -refresh=false once. See SigNoz's migration guide https://signoz.io/docs/alerts-management/migrate-notification-channel-api-v1-to-v2/.
 ---
 
 # signoz_notification_channel (Resource)
 
-Manages a SigNoz notification channel (`/api/v1/channels`). `config` is a JSON receiver object with exactly one `*_configs` array. Set the channel display name with the resource `name` attribute, not inside `config`.
+Manages a SigNoz notification channel (`/api/v2/notification_channels`). Requires SigNoz v0.142.0 or later.
+
+**Upgrading from provider 0.x:** `config` is now one channel in the v2 API's form, `{ kind, spec }`, instead of a `*_configs` list. For example `{ webhook_configs = [{ url = "...", send_resolved = true }] }` becomes `{ kind = "webhook", spec = { url = "...", sendResolved = true } }`. Settings are in camelCase, and a webhook's `http_config` credentials are `username` and `password`, or `bearerToken`. Channels keep their IDs, so nothing needs importing again. The v2 API can't read some channels made through v1: another kind (Discord, SNS, the old `msteams_configs`), several receivers in one, or settings it has no field for (a proxy or TLS in `http_config`, say). Planning then fails with SigNoz's error when it refreshes the channel. Write its new `config` (or remove it) and run `terraform apply -refresh=false` once. See SigNoz's [migration guide](https://signoz.io/docs/alerts-management/migrate-notification-channel-api-v1-to-v2/).
 
 
 
@@ -17,13 +20,13 @@ Manages a SigNoz notification channel (`/api/v1/channels`). `config` is a JSON r
 
 ### Required
 
-- `config` (String, Sensitive) JSON receiver configuration (`AlertmanagertypesPostableChannel`). Include exactly one of: `slack_configs`, `email_configs`, `webhook_configs`, `pagerduty_configs`, `opsgenie_configs`, `discord_configs`, `teams_configs`, `sns_configs`, `telegram_configs`, `pushover_configs`, `victorops_configs`, `wechat_configs`, `webex_configs`, `msteams_configs`, `msteamsv2_configs`, `jira_configs`, `rocketchat_configs`, `mattermost_configs`, `incidentio_configs`. Do not include a top-level `name` key; the provider sets it from the resource `name` attribute on create/update and omits it from stored `config`. Only the fields you set are compared with SigNoz's: the Alertmanager defaults it adds never show as changes (see the provider's "How JSON attributes are compared"). Sensitive.
-- `name` (String) Channel name (unique per organization). Used for data source lookup when `id` is not set.
+- `config` (String, Sensitive) JSON channel configuration with exactly two keys, both required. `kind` is one of `slack`, `email`, `webhook`, `pagerduty`, `opsgenie`, `msteams`, `googlechat`, `jira`, `jsmops`, `incidentio`, `telegram`; `spec` has that kind's settings in camelCase, as in SigNoz's OpenAPI (`AlertmanagertypesChannelConfig`). Required in `spec`, by kind: `slack` `apiUrl`; `email` `to` (comma separated); `webhook` `url`; `pagerduty` `routingKey`; `opsgenie` and `jsmops` `apiKey`; `msteams` and `googlechat` `webhookUrl`; `jira` `deployment`, `site`, `project`, `issueType` and `auth`; `incidentio` `url` and `token`; `telegram` `botToken` and `chatId`. SigNoz rejects a field it doesn't know; spell each exactly as SigNoz does, as one in another case (`apiURL`) is accepted but then shows a change on every plan. `spec.sendResolved` default: `true` for `webhook`, `pagerduty`, `opsgenie`, `msteams` and `telegram`; `false` for `slack`, `email`, `googlechat`, `jira`, `jsmops` and `incidentio`. Only the fields you set are compared with SigNoz's: the defaults it adds never show as changes (see the provider's "How JSON attributes are compared"). SigNoz v0.156.0 and later refuses to create or change a channel whose URL is a private or loopback address, unless the server allows it (`SIGNOZ_ALERTMANAGER_SIGNOZ_EGRESS_ALLOW__LIST`). Sensitive.
+- `name` (String) Channel name as shown in SigNoz (the API's `displayName`), which alert rules and routing policies reference. Used for data source lookup when `id` is not set. Changing it replaces the channel, as SigNoz's API can't rename one. SigNoz won't delete a channel that a rule or routing policy still names, so to rename one in use, set `lifecycle { create_before_destroy = true }` on it and have them reference this attribute.
 
 ### Read-Only
 
 - `created_at` (String) RFC3339 timestamp when the object was created. Read-only.
-- `data` (String, Sensitive) Canonical JSON of the stored receiver object returned by the API. Read-only. Sensitive.
+- `data` (String, Sensitive) Canonical JSON of the channel's whole configuration as SigNoz returns it, with its defaults filled in. Read-only. Sensitive.
 - `id` (String) SigNoz-assigned UUID. Read-only.
-- `type` (String) Computed channel type derived from the receiver configuration (e.g. `slack`, `email`, `webhook`). Read-only.
+- `type` (String) Channel kind, from `config`: `slack`, `email`, `webhook`, `pagerduty`, `opsgenie`, `msteams`, `googlechat`, `jira`, `jsmops`, `incidentio`, `telegram`. Read-only.
 - `updated_at` (String) RFC3339 timestamp when the object was last updated. Read-only.

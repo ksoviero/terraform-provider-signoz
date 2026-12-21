@@ -5,11 +5,12 @@
 resource "signoz_notification_channel" "slack" {
   name = "terraform-slack" # required (Terraform)
 
-  config = jsonencode({                                        # required (Terraform)
-    slack_configs = [{                                         # required (exactly one *_configs array)
-      api_url = "https://hooks.slack.com/services/XXX/YYY/ZZZ" # required (Alertmanager)
-      channel = "#alerts"                                      # required (Alertmanager)
-    }]
+  config = jsonencode({ # required (Terraform)
+    kind = "slack"      # required
+    spec = {
+      apiUrl  = "https://hooks.slack.com/services/XXX/YYY/ZZZ" # required (SigNoz API)
+      channel = "#alerts"                                      # optional
+    }
   })
 }
 

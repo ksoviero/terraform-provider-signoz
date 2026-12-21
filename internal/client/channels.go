@@ -7,300 +7,149 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
+	"strings"
 )
 
-// Channel is a SigNoz notification channel (GET model).
+const channelsPath = "/api/v2/notification_channels"
+
+// channelsPageSize is the most channels the API lists at once.
+const channelsPageSize = 200
+
+// Channel is a SigNoz notification channel (GettableNotificationChannel). Alert rules and routing
+// policies reference DisplayName, which is the provider's "name"; Name is an identifier SigNoz
+// makes from it.
 type Channel struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Type      string `json:"type"`
-	Data      string `json:"data"`
-	OrgID     string `json:"orgId"`
-	CreatedAt string `json:"createdAt"`
-	UpdatedAt string `json:"updatedAt"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	DisplayName string          `json:"displayName"`
+	Config      json.RawMessage `json:"config"`
+	CreatedAt   string          `json:"createdAt"`
+	UpdatedAt   string          `json:"updatedAt"`
 }
 
-func (c *Client) ListChannels(ctx context.Context) ([]Channel, error) {
-	var out []Channel
-	_, err := c.DoJSON(ctx, http.MethodGet, "/api/v1/channels", nil, &out)
-	return out, err
+// ListedChannel is a channel as the list returns it: without its config (ListedNotificationChannel).
+type ListedChannel struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	Kind        string `json:"kind"`
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
+}
+
+// ListChannels returns every channel, page by page. They come without their config: GetChannel
+// has it.
+func (c *Client) ListChannels(ctx context.Context) ([]ListedChannel, error) {
+	var all []ListedChannel
+	for {
+		var page struct {
+			Channels []ListedChannel `json:"channels"`
+			Total    int             `json:"total"`
+		}
+		path := fmt.Sprintf("%s?sort=created_at&order=asc&limit=%d&offset=%d", channelsPath, channelsPageSize, len(all))
+		if _, err := c.DoJSON(ctx, http.MethodGet, path, nil, &page); err != nil {
+			return nil, err
+		}
+		all = append(all, page.Channels...)
+		if len(page.Channels) == 0 || len(all) >= page.Total {
+			return all, nil
+		}
+	}
 }
 
 func (c *Client) GetChannel(ctx context.Context, id string) (*Channel, error) {
 	var out Channel
-	_, err := c.DoJSON(ctx, http.MethodGet, "/api/v1/channels/"+id, nil, &out)
-	if err != nil {
+	if _, err := c.DoJSON(ctx, http.MethodGet, channelsPath+"/"+id, nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// CreateChannel posts a receiver JSON body (PostableChannel: name + *_configs).
-func (c *Client) CreateChannel(ctx context.Context, body map[string]interface{}) (*Channel, error) {
+// CreateChannel creates a channel shown as displayName, with SigNoz making its identifier.
+func (c *Client) CreateChannel(ctx context.Context, displayName, config string) (*Channel, error) {
+	body := map[string]interface{}{
+		"displayName":  displayName,
+		"generateName": true,
+		"config":       json.RawMessage(config),
+	}
 	var out Channel
-	_, err := c.DoJSON(ctx, http.MethodPost, "/api/v1/channels", body, &out)
-	if err != nil {
+	if _, err := c.DoJSON(ctx, http.MethodPost, channelsPath, body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// UpdateChannel puts a receiver JSON body (ConfigReceiver) for the channel id.
-func (c *Client) UpdateChannel(ctx context.Context, id string, body map[string]interface{}) error {
-	_, err := c.DoJSON(ctx, http.MethodPut, "/api/v1/channels/"+id, body, nil)
-	return err
+// UpdateChannel replaces a channel's whole config. The API can't change its display name.
+func (c *Client) UpdateChannel(ctx context.Context, id, config string) (*Channel, error) {
+	body := map[string]interface{}{"config": json.RawMessage(config)}
+	var out Channel
+	if _, err := c.DoJSON(ctx, http.MethodPut, channelsPath+"/"+id, body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (c *Client) DeleteChannel(ctx context.Context, id string) error {
-	_, err := c.DoJSON(ctx, http.MethodDelete, "/api/v1/channels/"+id, nil, nil)
+	_, err := c.DoJSON(ctx, http.MethodDelete, channelsPath+"/"+id, nil, nil)
 	return err
 }
 
-// alertmanagerHTTPConfigDefaultBools are boolean fields inside http_config that
-// Alertmanager always echoes at their default values. Pruning them prevents
-// phantom drift when users omit http_config entirely.
-var alertmanagerHTTPConfigDefaultBools = map[string]bool{
-	"follow_redirects":     true,
-	"enable_http2":         true,
-	"insecure_skip_verify": false,
-}
-
-// alertmanagerDefaultFieldValues maps field names to the set of string values
-// that Alertmanager injects as defaults. A field is pruned only when its value
-// exactly matches one of these known defaults, so user-set values are preserved.
-//
-// Sources: Prometheus Alertmanager DefaultXxxConfig structs and global config:
-//   - OpsGenie api_url: GlobalConfig.OpsGenieAPIURL
-//   - PagerDuty url: hardcoded in pagerduty notifier
-//   - Slack app_url: always injected (internal Slack app URL)
-//   - Telegram parse_mode: DefaultTelegramConfig
-//   - Email html: DefaultEmailConfig
-//   - Template strings: DefaultXxxConfig per receiver
-var alertmanagerDefaultFieldValues = map[string][]string{
-	// OpsGenie: global default API URL
-	"api_url": {"https://api.opsgenie.com/"},
-
-	// Slack: internal app URL, always injected
-	"app_url": {"https://slack.com/api/chat.postMessage"},
-
-	// Telegram
-	"parse_mode": {"HTML"},
-
-	// Slack template defaults
-	"callback_id": {`{{ template "slack.default.callbackid" . }}`},
-	"color":       {`{{ if eq .Status "firing" }}danger{{ else }}good{{ end }}`},
-	"fallback":    {`{{ template "slack.default.fallback" . }}`},
-	"footer":      {`{{ template "slack.default.footer" . }}`},
-	"icon_emoji":  {`{{ template "slack.default.iconemoji" . }}`},
-	"icon_url":    {`{{ template "slack.default.iconurl" . }}`},
-	"pretext":     {`{{ template "slack.default.pretext" . }}`},
-	"title":       {`{{ template "slack.default.title" . }}`},
-	"title_link":  {`{{ template "slack.default.titlelink" . }}`},
-	"username":    {`{{ template "slack.default.username" . }}`},
-
-	// PagerDuty template defaults and default API URL
-	"client":     {`{{ template "pagerduty.default.client" . }}`},
-	"client_url": {`{{ template "pagerduty.default.clientURL" . }}`},
-	// PagerDuty url default (hardcoded in notifier)
-	"url": {"https://events.pagerduty.com/v2/enqueue"},
-
-	// description and source are shared between PagerDuty and OpsGenie with
-	// different default values — list both so either is pruned.
-	"description": {
-		`{{ template "pagerduty.default.description" .}}`,
-		`{{ template "opsgenie.default.description" . }}`,
-	},
-	"source": {
-		`{{ template "pagerduty.default.client" . }}`,
-		`{{ template "opsgenie.default.source" . }}`,
-	},
-
-	// Email template default
-	"html": {`{{ template "email.default.html" . }}`},
-}
-
-// alertmanagerDefaultNumericZeroFields are fields where a value of 0
-// (integer or float) is always an Alertmanager default and never
-// meaningful when explicitly set to 0 by the user.
-var alertmanagerDefaultNumericZeroFields = map[string]bool{
-	"timeout": true,
-}
-
-// alertmanagerDefaultPagerDutyDetails is the map of details fields PagerDuty
-// injects by default. If the user did not set details, the API echoes these;
-// we prune them to prevent drift.
-var alertmanagerDefaultPagerDutyDetails = map[string]string{
-	"firing":       `{{ .Alerts.Firing | toJson }}`,
-	"num_firing":   `{{ .Alerts.Firing | len }}`,
-	"num_resolved": `{{ .Alerts.Resolved | len }}`,
-	"resolved":     `{{ .Alerts.Resolved | toJson }}`,
-}
-
-// pruneChannelConfigValue removes SigNoz/Alertmanager API defaults that should
-// not force Terraform drift. Pruned values: null, empty strings, empty objects,
-// empty arrays, known Alertmanager default booleans/strings/numerics.
-func pruneChannelConfigValue(v interface{}) interface{} {
-	switch x := v.(type) {
-	case map[string]interface{}:
-		pruneChannelConfigMap(x)
-		return x
-	case []interface{}:
-		out := make([]interface{}, 0, len(x))
-		for _, elem := range x {
-			pruned := pruneChannelConfigValue(elem)
-			if pruned == nil {
-				continue
-			}
-			out = append(out, pruned)
-		}
-		return out
-	default:
-		return v
-	}
-}
-
-func pruneChannelConfigMap(m map[string]interface{}) {
-	for k, v := range m {
-		// Prune known Alertmanager default string values (only when the value
-		// exactly matches one of the injected defaults — preserves user-set values).
-		if defaults, ok := alertmanagerDefaultFieldValues[k]; ok {
-			if s, ok := v.(string); ok {
-				for _, defaultVal := range defaults {
-					if s == defaultVal {
-						delete(m, k)
-						break
-					}
-				}
-				if _, stillThere := m[k]; !stillThere {
-					continue
-				}
-			}
-		}
-
-		// Prune known http_config boolean defaults.
-		if defaultVal, ok := alertmanagerHTTPConfigDefaultBools[k]; ok {
-			if b, ok := v.(bool); ok && b == defaultVal {
-				delete(m, k)
-				continue
-			}
-		}
-
-		// Prune numeric zero for fields that are never meaningfully zero.
-		if alertmanagerDefaultNumericZeroFields[k] {
-			switch n := v.(type) {
-			case float64:
-				if n == 0 {
-					delete(m, k)
-					continue
-				}
-			case int:
-				if n == 0 {
-					delete(m, k)
-					continue
-				}
-			}
-		}
-
-		switch val := v.(type) {
-		case nil:
-			delete(m, k)
-		case string:
-			if val == "" {
-				delete(m, k)
-			}
-		case map[string]interface{}:
-			if len(val) == 0 {
-				delete(m, k)
-				continue
-			}
-			// Special case: prune PagerDuty default details map.
-			if k == "details" && isPagerDutyDefaultDetails(val) {
-				delete(m, k)
-				continue
-			}
-			pruneChannelConfigMap(val)
-			if len(val) == 0 {
-				delete(m, k)
-			}
-		case []interface{}:
-			if len(val) == 0 {
-				delete(m, k)
-				continue
-			}
-			pruned := pruneChannelConfigValue(val)
-			if arr, ok := pruned.([]interface{}); ok {
-				if len(arr) == 0 {
-					delete(m, k)
-				} else {
-					m[k] = arr
-				}
-			}
-		default:
-			m[k] = pruneChannelConfigValue(val)
-		}
-	}
-}
-
-// isPagerDutyDefaultDetails returns true when the details map contains only
-// the four default PagerDuty template strings and nothing else.
-func isPagerDutyDefaultDetails(m map[string]interface{}) bool {
-	if len(m) != len(alertmanagerDefaultPagerDutyDetails) {
-		return false
-	}
-	for k, want := range alertmanagerDefaultPagerDutyDetails {
-		got, ok := m[k].(string)
-		if !ok || got != want {
-			return false
-		}
-	}
-	return true
-}
-
-// NormalizeChannelConfigJSON returns canonical JSON for the Terraform config attribute:
-// receiver configuration with top-level "name" removed and Alertmanager-injected
-// defaults pruned to prevent phantom drift.
-func NormalizeChannelConfigJSON(raw string) (string, error) {
-	if raw == "" {
-		return "", nil
-	}
-	cfg, err := ChannelConfigFromData(raw)
-	if err != nil {
-		return "", err
-	}
+// ChannelKind checks that config has the API's shape, {"kind": ..., "spec": {...}}, and returns
+// its kind. The fields in spec are the API's to check.
+func ChannelKind(config string) (string, error) {
 	var m map[string]interface{}
-	if err := json.Unmarshal([]byte(cfg), &m); err != nil {
-		return "", err
+	if err := json.Unmarshal([]byte(config), &m); err != nil {
+		return "", fmt.Errorf("config must be a JSON object: %w", err)
 	}
-	pruneChannelConfigMap(m)
-	b, err := json.Marshal(m)
-	if err != nil {
-		return "", err
+	var unknown []string
+	for k := range m {
+		if strings.HasSuffix(k, "_configs") {
+			return "", fmt.Errorf("%q is the form provider versions before 1.0 took: config is now "+
+				`{ kind = "webhook", spec = { url = "...", sendResolved = true } }, with one receiver's settings in camelCase (see the 1.0 upgrade notes in the resource's documentation)`, k)
+		}
+		if k != "kind" && k != "spec" {
+			unknown = append(unknown, k)
+		}
 	}
-	return CanonicalJSON(string(b))
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return "", fmt.Errorf("config takes only kind and spec, not %s", strings.Join(unknown, ", "))
+	}
+	kind, _ := m["kind"].(string)
+	if kind == "" {
+		return "", fmt.Errorf("config.kind is required, as a string")
+	}
+	// SigNoz takes any case but stores its own, which would then differ from the config for good
+	if tidy := strings.ToLower(strings.TrimSpace(kind)); kind != tidy {
+		return "", fmt.Errorf("config.kind must be in lower case: %q, not %q", tidy, kind)
+	}
+	if _, ok := m["spec"].(map[string]interface{}); !ok {
+		return "", fmt.Errorf("config.spec is required, as an object")
+	}
+	return kind, nil
 }
 
-// MergeChannelBody combines name with config JSON into a POST/PUT receiver map.
-func MergeChannelBody(name string, configJSON string) (map[string]interface{}, error) {
-	var m map[string]interface{}
-	if err := json.Unmarshal([]byte(configJSON), &m); err != nil {
-		return nil, fmt.Errorf("config must be valid JSON: %w", err)
-	}
-	m["name"] = name
-	return m, nil
+// ChannelValuesEquivalent is the Equivalent for a channel's config. A field set to null is one left
+// unset, for which SigNoz returns its default ("" for a webhook's bearerToken), and never drift.
+func ChannelValuesEquivalent(path []string, want, got interface{}) bool {
+	return want == nil || SameDuration(path, want, got)
 }
 
-// ChannelConfigFromData returns the receiver configuration the API returned, with only its
-// top-level "name" removed: what a resource's config is compared with (ShapeLike), defaults and
-// all.
-func ChannelConfigFromData(raw string) (string, error) {
-	if raw == "" {
-		return "", nil
-	}
+// TidyChannelConfig returns config as canonical JSON without the empty fields the API writes out
+// for settings a channel leaves unset (a webhook's "username": "").
+func TidyChannelConfig(config string) (string, error) {
 	var m map[string]interface{}
-	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+	if err := json.Unmarshal([]byte(config), &m); err != nil {
 		return "", fmt.Errorf("channel config must be valid JSON: %w", err)
 	}
-	delete(m, "name")
+	if spec, ok := m["spec"].(map[string]interface{}); ok {
+		for k, v := range spec {
+			// false is a value (sendResolved), not an unset field
+			if _, isBool := v.(bool); !isBool && isZeroJSON(v) {
+				delete(spec, k)
+			}
+		}
+	}
 	b, err := json.Marshal(m)
 	if err != nil {
 		return "", err

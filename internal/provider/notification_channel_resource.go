@@ -4,10 +4,7 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"sort"
-	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -15,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/ksoviero/terraform-provider-signoz/internal/client"
 )
@@ -22,6 +20,7 @@ import (
 var (
 	_ resource.Resource                = &NotificationChannelResource{}
 	_ resource.ResourceWithImportState = &NotificationChannelResource{}
+	_ validator.String                 = channelConfigShape{}
 )
 
 func NewNotificationChannelResource() resource.Resource {
@@ -47,14 +46,19 @@ func (r *NotificationChannelResource) Metadata(_ context.Context, req resource.M
 }
 
 func (r *NotificationChannelResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	config := normalizedJSONAttributeSensitive(docChannelConfig, true, true)
+	config.Validators = []validator.String{channelConfigShape{}}
 	resp.Schema = schema.Schema{
 		MarkdownDescription: docChannelIntro,
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
-				MarkdownDescription: docChannelName,
+				MarkdownDescription: docChannelName + docChannelRename,
 				Required:            true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
+				},
 			},
-			"config": normalizedJSONAttributeSensitive(docChannelConfig, true, true),
+			"config": config,
 			"id": schema.StringAttribute{
 				MarkdownDescription: docID,
 				Computed:            true,
@@ -66,7 +70,7 @@ func (r *NotificationChannelResource) Schema(_ context.Context, _ resource.Schem
 				MarkdownDescription: docChannelType,
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
-					sameReceiverKindKeepsType{},
+					sameKindKeepsType{},
 				},
 			},
 			"data": normalizedJSONComputedSensitive(docChannelData),
@@ -98,20 +102,24 @@ func (r *NotificationChannelResource) Configure(_ context.Context, req resource.
 }
 
 func modelFromChannel(ch *client.Channel) (notificationChannelModel, error) {
-	configJSON, err := client.NormalizeChannelConfigJSON(ch.Data)
+	kind, err := client.ChannelKind(string(ch.Config))
 	if err != nil {
 		return notificationChannelModel{}, err
 	}
-	dataCanonical, err := client.CanonicalJSON(ch.Data)
+	config, err := client.TidyChannelConfig(string(ch.Config))
+	if err != nil {
+		return notificationChannelModel{}, err
+	}
+	data, err := client.CanonicalJSON(string(ch.Config))
 	if err != nil {
 		return notificationChannelModel{}, err
 	}
 	return notificationChannelModel{
 		ID:        types.StringValue(ch.ID),
-		Name:      types.StringValue(ch.Name),
-		Config:    newNormalizedJSON(configJSON),
-		Type:      types.StringValue(ch.Type),
-		Data:      newNormalizedJSON(dataCanonical),
+		Name:      types.StringValue(ch.DisplayName),
+		Config:    newNormalizedJSON(config),
+		Type:      types.StringValue(kind),
+		Data:      newNormalizedJSON(data),
 		CreatedAt: types.StringValue(ch.CreatedAt),
 		UpdatedAt: types.StringValue(ch.UpdatedAt),
 	}, nil
@@ -124,13 +132,7 @@ func (r *NotificationChannelResource) Create(ctx context.Context, req resource.C
 		return
 	}
 
-	body, err := client.MergeChannelBody(plan.Name.ValueString(), plan.Config.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid config", err.Error())
-		return
-	}
-
-	ch, err := r.client.CreateChannel(ctx, body)
+	ch, err := r.client.CreateChannel(ctx, plan.Name.ValueString(), plan.Config.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("SigNoz API error", err.Error())
 		return
@@ -159,20 +161,19 @@ func (r *NotificationChannelResource) Read(ctx context.Context, req resource.Rea
 		return
 	}
 
-	// The config in state compared with the API's raw receiver JSON on the fields it sets
-	// only, so the Alertmanager defaults the API adds never show as drift, but a change to
-	// a field the config sets does (shapedForState). On import, the pruned config.
 	out, err := modelFromChannel(ch)
 	if err != nil {
 		resp.Diagnostics.AddError("Internal error", err.Error())
 		return
 	}
-	raw, err := client.ChannelConfigFromData(ch.Data)
-	if err != nil {
-		resp.Diagnostics.AddError("Internal error", err.Error())
-		return
-	}
-	shaped, err := shapedForState(state.Config.StringValue, raw, out.Config.ValueString(), imported, client.SameDuration)
+	// State from a provider before 1.0 has the v1 API's *_configs form, with nothing to compare:
+	// it's read as after an import, so a config that sets what the channel has plans no change
+	// (one that leaves some to SigNoz's defaults shows a single update)
+	_, notV2 := client.ChannelKind(state.Config.ValueString())
+	// Otherwise the config in state is compared with the API's on the fields it sets only, so the
+	// defaults SigNoz adds never show as drift, but a change to a field the config sets does
+	// (shapedForState)
+	shaped, err := shapedForState(state.Config.StringValue, string(ch.Config), out.Config.ValueString(), imported || notV2 != nil, client.ChannelValuesEquivalent)
 	if err != nil {
 		resp.Diagnostics.AddError("Internal error", err.Error())
 		return
@@ -190,18 +191,7 @@ func (r *NotificationChannelResource) Update(ctx context.Context, req resource.U
 		return
 	}
 
-	body, err := client.MergeChannelBody(plan.Name.ValueString(), plan.Config.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError("Invalid config", err.Error())
-		return
-	}
-
-	if err := r.client.UpdateChannel(ctx, state.ID.ValueString(), body); err != nil {
-		resp.Diagnostics.AddError("SigNoz API error", err.Error())
-		return
-	}
-
-	ch, err := r.client.GetChannel(ctx, state.ID.ValueString())
+	ch, err := r.client.UpdateChannel(ctx, state.ID.ValueString(), plan.Config.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError("SigNoz API error", err.Error())
 		return
@@ -232,48 +222,50 @@ func (r *NotificationChannelResource) ImportState(ctx context.Context, req resou
 	markImported(ctx, resp)
 }
 
-// sameReceiverKindKeepsType plans a channel's type as it is unless the config's receiver kind
-// (its *_configs key) changes, when it's "known after apply" (issue #17): the API derives the
-// type from the kind, so promising the old one for a new kind failed the apply.
-type sameReceiverKindKeepsType struct{}
+// channelConfigShape rejects a config that isn't {kind, spec} when planning, above all the
+// *_configs form from before 1.0.
+type channelConfigShape struct{}
 
-func (sameReceiverKindKeepsType) Description(context.Context) string {
-	return "Keeps the type in the plan unless the receiver kind (the *_configs key) changes."
+func (channelConfigShape) Description(context.Context) string {
+	return "A JSON object with kind and spec."
 }
 
-func (m sameReceiverKindKeepsType) MarkdownDescription(ctx context.Context) string {
+func (v channelConfigShape) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (channelConfigShape) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if _, err := client.ChannelKind(req.ConfigValue.ValueString()); err != nil {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid configuration", err.Error())
+	}
+}
+
+// sameKindKeepsType plans a channel's type as it is unless the config's kind changes, when it's
+// "known after apply" (issue #17): the API derives the type from the kind, so promising the old
+// one for a new kind failed the apply.
+type sameKindKeepsType struct{}
+
+func (sameKindKeepsType) Description(context.Context) string {
+	return "Keeps the type in the plan unless the config's kind changes."
+}
+
+func (m sameKindKeepsType) MarkdownDescription(ctx context.Context) string {
 	return m.Description(ctx)
 }
 
-func (sameReceiverKindKeepsType) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+func (sameKindKeepsType) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
 	if req.StateValue.IsNull() || !req.PlanValue.IsUnknown() {
 		return
 	}
-	var planned, prior jsontypes.Normalized
+	var planned jsontypes.Normalized
 	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("config"), &planned)...)
-	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("config"), &prior)...)
-	if resp.Diagnostics.HasError() || planned.IsUnknown() || planned.IsNull() || prior.IsNull() {
+	if resp.Diagnostics.HasError() || planned.IsUnknown() || planned.IsNull() {
 		return
 	}
-	// With no kind to compare, it stays unknown
-	if kinds := receiverKinds(planned.ValueString()); kinds != "" && kinds == receiverKinds(prior.ValueString()) {
+	if kind, err := client.ChannelKind(planned.ValueString()); err == nil && kind == req.StateValue.ValueString() {
 		resp.PlanValue = req.StateValue
 	}
-}
-
-// receiverKinds lists a receiver config's *_configs keys, sorted: "" if there are none or it
-// isn't JSON.
-func receiverKinds(config string) string {
-	var m map[string]interface{}
-	if json.Unmarshal([]byte(config), &m) != nil {
-		return ""
-	}
-	var kinds []string
-	for k := range m {
-		if strings.HasSuffix(k, "_configs") {
-			kinds = append(kinds, k)
-		}
-	}
-	sort.Strings(kinds)
-	return strings.Join(kinds, ",")
 }
