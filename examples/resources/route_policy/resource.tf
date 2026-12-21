@@ -9,7 +9,7 @@ resource "signoz_notification_channel" "slack" {
     kind = "slack"      # required
     spec = {
       apiUrl  = "https://hooks.slack.com/services/XXX/YYY/ZZZ" # required (SigNoz API)
-      channel = "#alerts"                                      # required (SigNoz API)
+      channel = "#alerts"                                      # optional
     }
   })
 }

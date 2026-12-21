@@ -37,5 +37,5 @@ Read-Only:
 - `created_at` (String) RFC3339 timestamp when the object was created. Read-only.
 - `id` (String) SigNoz-assigned UUID. Read-only.
 - `name` (String) Channel name as shown in SigNoz (the API's `displayName`), which alert rules and routing policies reference. Used for data source lookup when `id` is not set.
-- `type` (String) Channel kind, from `config`: `slack`, `email`, `webhook`, `pagerduty`, `opsgenie`, `msteams`, `googlechat`, `jira`, `jsmops`, `incidentio`, `telegram`. Read-only.
+- `type` (String) Channel kind, from `config`: `slack`, `email`, `webhook`, `pagerduty`, `opsgenie`, `msteams`, `googlechat`, `jira`, `jsmops`, `incidentio`, `telegram`. Read-only. Empty for a channel the v2 API can't read.
 - `updated_at` (String) RFC3339 timestamp when the object was last updated. Read-only.

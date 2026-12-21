@@ -32,7 +32,7 @@ func notificationChannelNestedDataSourceAttrs() map[string]dataschema.Attribute 
 	return map[string]dataschema.Attribute{
 		"id":         dataschema.StringAttribute{MarkdownDescription: docID, Computed: true},
 		"name":       dataschema.StringAttribute{MarkdownDescription: docChannelName, Computed: true},
-		"type":       dataschema.StringAttribute{MarkdownDescription: docChannelType, Computed: true},
+		"type":       dataschema.StringAttribute{MarkdownDescription: docChannelListedType, Computed: true},
 		"created_at": dataschema.StringAttribute{MarkdownDescription: docCreatedAt, Computed: true},
 		"updated_at": dataschema.StringAttribute{MarkdownDescription: docUpdatedAt, Computed: true},
 	}
