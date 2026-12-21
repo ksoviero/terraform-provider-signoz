@@ -59,16 +59,19 @@ const (
 		"**Upgrading from provider 0.x:** `config` is now one channel in the v2 API's form, `{ kind, spec }`, instead of a `*_configs` list. " +
 		"For example `{ webhook_configs = [{ url = \"...\", send_resolved = true }] }` becomes `{ kind = \"webhook\", spec = { url = \"...\", sendResolved = true } }`. " +
 		"Settings are in camelCase, and a webhook's `http_config` credentials are `username` and `password`, or `bearerToken`. " +
-		"Channels keep their IDs, so nothing needs importing again. See SigNoz's [migration guide](https://signoz.io/docs/alerts-management/migrate-notification-channel-api-v1-to-v2/)."
+		"Channels keep their IDs, so nothing needs importing again. A channel of another kind (such as Discord or SNS), or with several receivers, can't be read through this API: recreate it as one of the kinds below. See SigNoz's [migration guide](https://signoz.io/docs/alerts-management/migrate-notification-channel-api-v1-to-v2/)."
 
 	docChannelName = "Channel name as shown in SigNoz (the API's `displayName`), which alert rules and routing policies reference. Used for data source lookup when `id` is not set."
+
+	docChannelRename = " Changing it replaces the channel, as SigNoz's API can't rename one. SigNoz won't delete a channel that a rule or routing policy still names, so to rename one in use, " +
+		"set `lifecycle { create_before_destroy = true }` on it and have them reference this attribute."
 
 	docChannelKinds = "`slack`, `email`, `webhook`, `pagerduty`, `opsgenie`, `msteams`, `googlechat`, `jira`, `jsmops`, `incidentio`, `telegram`"
 
 	docChannelConfigShape = "`kind` is one of " + docChannelKinds + "; `spec` has that kind's settings in camelCase, as in SigNoz's OpenAPI (`AlertmanagertypesChannelConfig`). "
 
 	docChannelConfig = "JSON channel configuration with exactly two keys, both required. " + docChannelConfigShape +
-		"Required in `spec`, by kind: `webhook` `url`; `email` `to` (comma separated); `slack` `apiUrl`; `pagerduty` `routingKey`. SigNoz rejects a field it doesn't know. " +
+		"Required in `spec`, by kind: `webhook` `url`; `email` `to` (comma separated); `slack` `apiUrl`; `pagerduty` `routingKey`. SigNoz rejects a field it doesn't know; spell each exactly as SigNoz does, as one in another case (`apiURL`) is accepted but then shows a change on every plan. " +
 		"`spec.sendResolved` default: `true` for `webhook` and `pagerduty`, `false` for `email`, SigNoz's own for the others. " +
 		"Only the fields you set are compared with SigNoz's: the defaults it adds never show as changes (see the provider's \"How JSON attributes are compared\"). " +
 		"SigNoz v0.156.0 and later refuses to create or change a channel whose URL is a private or loopback address, unless the server allows it (`SIGNOZ_ALERTMANAGER_SIGNOZ_EGRESS_ALLOW__LIST`). Sensitive."

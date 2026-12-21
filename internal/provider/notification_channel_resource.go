@@ -52,7 +52,7 @@ func (r *NotificationChannelResource) Schema(_ context.Context, _ resource.Schem
 		MarkdownDescription: docChannelIntro,
 		Attributes: map[string]schema.Attribute{
 			"name": schema.StringAttribute{
-				MarkdownDescription: docChannelName + " Changing it replaces the channel: SigNoz's API can't rename one.",
+				MarkdownDescription: docChannelName + docChannelRename,
 				Required:            true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
@@ -167,7 +167,8 @@ func (r *NotificationChannelResource) Read(ctx context.Context, req resource.Rea
 		return
 	}
 	// State from a provider before 1.0 has the v1 API's *_configs form, with nothing to compare:
-	// it's read as after an import, so a config with the same settings plans no change
+	// it's read as after an import, so a config that sets what the channel has plans no change
+	// (one that leaves some to SigNoz's defaults shows a single update)
 	_, notV2 := client.ChannelKind(state.Config.ValueString())
 	// Otherwise the config in state is compared with the API's on the fields it sets only, so the
 	// defaults SigNoz adds never show as drift, but a change to a field the config sets does

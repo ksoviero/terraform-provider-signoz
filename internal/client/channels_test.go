@@ -21,6 +21,7 @@ func TestChannelKind(t *testing.T) {
 		{"v2", `{"kind":"webhook","spec":{"url":"https://example.com"}}`, "webhook", ""},
 		{"v1", `{"webhook_configs":[{"url":"https://example.com"}]}`, "", "before 1.0"},
 		{"extra key", `{"kind":"webhook","spec":{},"name":"x"}`, "", "not name"},
+		{"kind in another case", `{"kind":"Slack","spec":{}}`, "", "lower case"},
 		{"no kind", `{"spec":{}}`, "", "config.kind"},
 		{"no spec", `{"kind":"webhook"}`, "", "config.spec"},
 		{"spec isn't an object", `{"kind":"webhook","spec":[]}`, "", "config.spec"},

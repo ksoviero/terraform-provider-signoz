@@ -72,7 +72,7 @@ terraform {
   required_providers {
     signoz = {
       source  = "ksoviero/signoz"
-      version = "~> 0.1"
+      version = "~> 1.0"
     }
   }
 }

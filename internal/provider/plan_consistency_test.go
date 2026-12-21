@@ -76,7 +76,7 @@ func (f *fakeChannelAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.store(body["config"])
 		reply(http.StatusCreated, channel())
 	case r.Method == http.MethodGet && r.URL.Path == base:
-		reply(http.StatusOK, map[string]interface{}{"channels": []interface{}{map[string]interface{}{"id": f.id, "name": "generated-x1y2", "displayName": f.name, "kind": f.config["kind"]}}, "total": 1})
+		reply(http.StatusOK, map[string]interface{}{"channels": []interface{}{map[string]interface{}{"id": f.id, "name": "generated-x1y2", "displayName": f.name, "kind": f.config["kind"], "createdAt": "2024-01-01T00:00:00Z", "updatedAt": "2024-01-01T00:00:00Z"}}, "total": 1})
 	case f.id == "" || r.URL.Path != base+"/"+f.id:
 		http.NotFound(w, r)
 	case r.Method == http.MethodPut:
@@ -189,7 +189,7 @@ func TestNotificationChannel_v1Config(t *testing.T) {
 }
 
 // State written by a provider before 1.0 has the *_configs form. Refreshing it takes the API's v2
-// config, so the same settings in the new form plan no change, and nothing is sent to SigNoz.
+// config, without the settings left empty, so a config that sets the rest plans no change.
 func TestNotificationChannel_stateBeforeV1(t *testing.T) {
 	ctx := context.Background()
 	api := &fakeChannelAPI{id: "ch-1", name: "Webhook"}

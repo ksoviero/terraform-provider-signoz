@@ -32,6 +32,9 @@ type Channel struct {
 type ListedChannel struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName"`
+	Kind        string `json:"kind"`
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
 }
 
 // ListChannels returns every channel, page by page. They come without their config: GetChannel
@@ -115,6 +118,10 @@ func ChannelKind(config string) (string, error) {
 	kind, _ := m["kind"].(string)
 	if kind == "" {
 		return "", fmt.Errorf("config.kind is required, as a string")
+	}
+	// SigNoz takes any case but stores its own, which would then differ from the config for good
+	if tidy := strings.ToLower(strings.TrimSpace(kind)); kind != tidy {
+		return "", fmt.Errorf("config.kind must be in lower case: %q, not %q", tidy, kind)
 	}
 	if _, ok := m["spec"].(map[string]interface{}); !ok {
 		return "", fmt.Errorf("config.spec is required, as an object")
